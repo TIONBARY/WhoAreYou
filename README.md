@@ -35,6 +35,29 @@ flutter analyze
 flutter test --update-goldens test/preview_golden.dart
 ```
 
+## 설치 (APK)
+
+[Releases](https://github.com/TIONBARY/WhoAreYou/releases)에서 APK를 받아 폰에 설치한다.
+대부분의 기기는 `arm64-v8a`, 모르겠으면 `universal`을 받으면 된다.
+설치할 때 "출처를 알 수 없는 앱" 허용이 한 번 필요하다.
+
+## 릴리즈
+
+`v` 태그를 밀면 GitHub Actions가 분석·테스트·APK 빌드를 거쳐 Release를 만든다.
+
+```bash
+# 1. pubspec.yaml 의 version 을 먼저 올린다 (태그와 다르면 워크플로가 실패한다)
+# 2. 커밋 후 태그를 민다
+git tag v1.0.1
+git push origin v1.0.1
+```
+
+ABI별 APK 3종 + 통합 APK가 릴리즈에 붙는다.
+
+**서명**: `KEYSTORE_BASE64` / `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD` 시크릿이
+등록돼 있으면 그 키로 서명한다. 없으면 디버그 키로 서명되는데, 이 경우 빌드마다 서명이 달라져
+**기존 앱을 지우고 다시 설치**해야 한다. 로컬에서도 `android/key.properties`를 두면 같은 키를 쓴다.
+
 ## 구조
 
 ```

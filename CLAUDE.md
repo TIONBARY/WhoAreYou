@@ -37,6 +37,23 @@ flutter test --update-goldens test/preview_golden.dart   # test/goldens/*.png �
 
 첫 Gradle 빌드는 4분 넘게 걸린다. 타임아웃 잡을 때 감안할 것.
 
+## 릴리즈
+
+`.github/workflows/release.yml` — `v*` 태그를 밀면 analyze → test → APK 빌드 → Release 생성.
+
+- **태그와 `pubspec.yaml`의 version이 다르면 워크플로가 먼저 실패한다.** 버전 올리는 커밋을
+  먼저 넣고 태그를 달 것. 이 검사는 일부러 넣은 것이니 빼지 말 것.
+- 통합 APK와 ABI별 APK는 `build/app/outputs/flutter-apk`를 공유한다. 두 번째 빌드가 첫 번째
+  산출물을 덮을 수 있어서, 워크플로는 **빌드 직후 바로 `dist/`로 복사**한다. 순서를 바꾸지 말 것.
+- `android/gradlew`와 wrapper jar는 `.gitignore`에 잡혀 있지만 CI는 정상이다.
+  Flutter 툴이 빌드할 때 SDK에서 wrapper를 주입해준다.
+
+**서명**: `android/key.properties`가 있으면 그 키로, 없으면 디버그 키로 서명한다
+(`android/app/build.gradle.kts`의 `hasReleaseKeystore`). 디버그 키는 빌드할 때마다 서명이
+달라져서 폰에 덮어 설치가 안 되고 지웠다 깔아야 한다. 배포를 이어갈 거면 keystore를 만들어
+CI 시크릿 4개(`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`)에 넣을 것.
+keystore와 key.properties는 절대 커밋하지 말 것(이미 .gitignore에 있다).
+
 ## 구조와 규칙
 
 ```
