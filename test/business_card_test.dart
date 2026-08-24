@@ -1,19 +1,24 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:way/models/business_card.dart';
+import 'package:way/models/card_crop.dart';
 
 void main() {
   final now = DateTime.fromMillisecondsSinceEpoch(1700000000000);
 
+  const frontCrop = CardCrop(
+    topLeft: Offset(0.12, 0.24),
+    topRight: Offset(0.88, 0.21),
+    bottomRight: Offset(0.9, 0.73),
+    bottomLeft: Offset(0.1, 0.7),
+  );
+
   BusinessCard sample() => BusinessCard(
         id: 7,
-        name: '김철수',
-        company: '고려휴먼스',
-        department: '경영지원팀',
-        jobTitle: '팀장',
-        mobile: '010-1234-5678',
-        email: 'chulsoo@example.com',
-        tags: const ['거래처', '대구'],
-        accentColor: 0xFF0E7C66,
+        frontImagePath: '/app/card_images/1_front.jpg',
+        backImagePath: '/app/card_images/1_back.jpg',
+        frontCrop: frontCrop,
+        backCrop: CardCrop.full,
+        accentColor: 0xFF12B886,
         favorite: true,
         createdAt: now,
         updatedAt: now,
@@ -25,62 +30,57 @@ void main() {
       final restored = BusinessCard.fromMap(original.toMap());
 
       expect(restored.id, original.id);
-      expect(restored.name, original.name);
-      expect(restored.company, original.company);
-      expect(restored.tags, original.tags);
+      expect(restored.frontImagePath, original.frontImagePath);
+      expect(restored.backImagePath, original.backImagePath);
+      expect(restored.frontCrop, frontCrop);
+      expect(restored.backCrop, CardCrop.full);
       expect(restored.accentColor, original.accentColor);
       expect(restored.favorite, isTrue);
-      expect(restored.createdAt, original.createdAt);
-    });
-
-    test('태그가 비어 있으면 빈 리스트로 복원된다', () {
-      final map = sample().toMap()..['tags'] = '';
-      expect(BusinessCard.fromMap(map).tags, isEmpty);
+      expect(restored.createdAt, now);
+      expect(restored.updatedAt, now);
     });
 
     test('사진 경로는 null 그대로 왕복된다', () {
-      final restored = BusinessCard.fromMap(sample().toMap());
+      final blank = BusinessCard(createdAt: now, updatedAt: now);
+      final restored = BusinessCard.fromMap(blank.toMap());
+
       expect(restored.frontImagePath, isNull);
       expect(restored.backImagePath, isNull);
-    });
-  });
-
-  group('표시용 값', () {
-    test('이름이 없으면 회사명을 대신 쓴다', () {
-      final card = sample().copyWith(name: '');
-      expect(card.displayName, '고려휴먼스');
+      expect(restored.hasFront, isFalse);
+      expect(restored.hasBack, isFalse);
+      expect(restored.hasPhoto, isFalse);
     });
 
-    test('한글 이름은 한 글자, 영문 이름은 두 글자 이니셜', () {
-      expect(sample().initials, '김');
-      expect(sample().copyWith(name: 'John Doe').initials, 'JD');
-      expect(sample().copyWith(name: 'Anthropic').initials, 'AN');
-    });
-
-    test('subtitle은 회사·부서·직책을 이어 붙인다', () {
-      expect(sample().subtitle, '고려휴먼스 · 경영지원팀 · 팀장');
-    });
-
-    test('searchBlob에 연락처와 태그가 모두 들어간다', () {
-      final blob = sample().searchBlob;
-      expect(blob, contains('010-1234-5678'));
-      expect(blob, contains('거래처'));
-      expect(blob, contains('chulsoo@example.com'));
+    test('영역을 안 잡은 사진은 빈 문자열로 나갔다 null로 돌아온다', () {
+      final card = BusinessCard(
+        frontImagePath: '/app/card_images/old.jpg',
+        createdAt: now,
+        updatedAt: now,
+      );
+      expect(card.toMap()['front_crop'], '');
+      expect(BusinessCard.fromMap(card.toMap()).frontCrop, isNull);
     });
   });
 
   group('copyWith', () {
-    test('clearFront가 true면 사진 경로를 지운다', () {
-      final withPhoto = sample().copyWith(frontImagePath: '/tmp/a.jpg');
-      expect(withPhoto.frontImagePath, '/tmp/a.jpg');
-      expect(withPhoto.copyWith(clearFront: true).frontImagePath, isNull);
+    test('clearFront가 true면 사진 경로와 영역을 함께 지운다', () {
+      final cleared = sample().copyWith(clearFront: true);
+
+      expect(cleared.frontImagePath, isNull);
+      expect(cleared.frontCrop, isNull);
+      // 뒷면은 그대로 남아야 한다.
+      expect(cleared.backImagePath, isNotNull);
+      expect(cleared.backCrop, CardCrop.full);
+      expect(cleared.hasPhoto, isTrue);
     });
 
     test('넘기지 않은 필드는 그대로 남는다', () {
-      final changed = sample().copyWith(jobTitle: '이사');
-      expect(changed.jobTitle, '이사');
-      expect(changed.company, '고려휴먼스');
-      expect(changed.id, 7);
+      final changed = sample().copyWith(accentColor: 0xFFFF6B6B);
+
+      expect(changed.accentColor, 0xFFFF6B6B);
+      expect(changed.frontImagePath, sample().frontImagePath);
+      expect(changed.frontCrop, frontCrop);
+      expect(changed.favorite, isTrue);
     });
   });
 }

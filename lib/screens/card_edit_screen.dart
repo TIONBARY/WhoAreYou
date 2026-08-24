@@ -5,13 +5,20 @@ import 'package:image_picker/image_picker.dart';
 
 import '../data/card_repository.dart';
 import '../models/business_card.dart';
+import '../models/card_crop.dart';
+import '../models/card_folder.dart';
 import '../theme/app_theme.dart';
 import '../utils/image_store.dart';
 import '../widgets/card_3d.dart';
 import '../widgets/card_face.dart';
+import '../widgets/cropped_photo.dart';
+import '../widgets/folder_picker.dart';
+import 'card_crop_screen.dart';
 
 /// 명함 등록/수정 화면.
-/// 위쪽 3D 미리보기가 입력하는 대로 즉시 바뀌어서, 저장 전에 결과를 그대로 볼 수 있다.
+///
+/// 입력하는 건 사진 두 장(앞·뒤)과 카드 색뿐이다. 이름·연락처 같은 텍스트는 받지 않는다.
+/// 위쪽 3D 미리보기가 그때그때 바뀌어서 저장 전에 결과를 그대로 볼 수 있다.
 class CardEditScreen extends StatefulWidget {
   const CardEditScreen({super.key, this.card});
 
@@ -24,14 +31,18 @@ class CardEditScreen extends StatefulWidget {
 
 class _CardEditScreenState extends State<CardEditScreen> {
   final _repo = CardRepository.instance;
-  final _formKey = GlobalKey<FormState>();
   final _picker = ImagePicker();
 
-  late final Map<String, TextEditingController> _fields;
   String? _frontPath;
   String? _backPath;
+  CardCrop? _frontCrop;
+  CardCrop? _backCrop;
   late int _accent;
   late bool _favorite;
+
+  /// 담을 폴더. null이면 미분류.
+  int? _folderId;
+  List<CardFolder> _folders = [];
 
   /// 저장이 끝나면 지울 예전 사진(교체·삭제된 것).
   final _pendingDelete = <String>{};
@@ -47,83 +58,44 @@ class _CardEditScreenState extends State<CardEditScreen> {
   void initState() {
     super.initState();
     final card = widget.card;
-    _fields = {
-      for (final key in const [
-        'name',
-        'company',
-        'department',
-        'jobTitle',
-        'mobile',
-        'phone',
-        'fax',
-        'email',
-        'website',
-        'address',
-        'tags',
-        'memo',
-      ])
-        key: TextEditingController(),
-    };
-    if (card != null) {
-      _fields['name']!.text = card.name;
-      _fields['company']!.text = card.company;
-      _fields['department']!.text = card.department;
-      _fields['jobTitle']!.text = card.jobTitle;
-      _fields['mobile']!.text = card.mobile;
-      _fields['phone']!.text = card.phone;
-      _fields['fax']!.text = card.fax;
-      _fields['email']!.text = card.email;
-      _fields['website']!.text = card.website;
-      _fields['address']!.text = card.address;
-      _fields['tags']!.text = card.tags.join(', ');
-      _fields['memo']!.text = card.memo;
-    }
     _frontPath = card?.frontImagePath;
     _backPath = card?.backImagePath;
+    _frontCrop = card?.frontCrop;
+    _backCrop = card?.backCrop;
     _accent = card?.accentColor ?? AppTheme.accentPalette.first;
     _favorite = card?.favorite ?? false;
+    _folderId = card?.folderId;
+    _loadFolders();
   }
 
-  @override
-  void dispose() {
-    for (final c in _fields.values) {
-      c.dispose();
-    }
-    super.dispose();
+  Future<void> _loadFolders() async {
+    final folders = await _repo.folders();
+    if (!mounted) return;
+    setState(() {
+      _folders = folders;
+      // 고르고 있던 폴더가 그새 지워졌으면 미분류로 되돌린다.
+      if (_folderId != null && !folders.any((f) => f.id == _folderId)) {
+        _folderId = null;
+      }
+    });
   }
 
-  String _v(String key) => _fields[key]!.text.trim();
-
-  /// 지금 입력값으로 만든 임시 카드. 미리보기 전용.
+  /// 지금 상태로 만든 임시 카드. 미리보기 전용.
   BusinessCard get _preview {
     final base = widget.card ?? BusinessCard.empty();
     return base.copyWith(
-      name: _v('name'),
-      company: _v('company'),
-      department: _v('department'),
-      jobTitle: _v('jobTitle'),
-      mobile: _v('mobile'),
-      phone: _v('phone'),
-      fax: _v('fax'),
-      email: _v('email'),
-      website: _v('website'),
-      address: _v('address'),
-      memo: _v('memo'),
-      tags: _parseTags(),
-      accentColor: _accent,
-      favorite: _favorite,
       frontImagePath: _frontPath,
       backImagePath: _backPath,
+      frontCrop: _frontCrop,
+      backCrop: _backCrop,
       clearFront: _frontPath == null,
       clearBack: _backPath == null,
+      accentColor: _accent,
+      folderId: _folderId,
+      clearFolder: _folderId == null,
+      favorite: _favorite,
     );
   }
-
-  List<String> _parseTags() => _v('tags')
-      .split(RegExp(r'[,\s]+'))
-      .map((e) => e.trim())
-      .where((e) => e.isNotEmpty)
-      .toList();
 
   Future<void> _pickImage(CardSide side, ImageSource source) async {
     try {
@@ -132,7 +104,13 @@ class _CardEditScreenState extends State<CardEditScreen> {
         maxWidth: 2400,
         imageQuality: 88,
       );
-      if (picked == null) return;
+      if (picked == null || !mounted) return;
+
+      // 사진을 보관하기 전에 명함 영역부터 잡는다.
+      // 여기서 취소하면 앱 폴더에 아무것도 안 남는다.
+      final crop = await _openCropper(picked.path, side, null);
+      if (crop == null) return;
+
       final stored = await ImageStore.persist(
         picked.path,
         suffix: side == CardSide.front ? 'front' : 'back',
@@ -151,8 +129,10 @@ class _CardEditScreenState extends State<CardEditScreen> {
         }
         if (side == CardSide.front) {
           _frontPath = stored;
+          _frontCrop = crop;
         } else {
           _backPath = stored;
+          _backCrop = crop;
         }
       });
     } on Exception catch (e) {
@@ -160,6 +140,34 @@ class _CardEditScreenState extends State<CardEditScreen> {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('사진을 가져오지 못했습니다: $e')));
     }
+  }
+
+  /// 명함 영역을 잡는 화면을 띄운다. 취소하면 null.
+  Future<CardCrop?> _openCropper(String path, CardSide side, CardCrop? initial) {
+    return Navigator.of(context).push<CardCrop>(
+      MaterialPageRoute(
+        builder: (_) => CardCropScreen(imagePath: path, side: side, initialCrop: initial),
+      ),
+    );
+  }
+
+  /// 이미 넣어 둔 사진의 영역만 다시 잡는다. 사진 파일은 그대로 둔다.
+  Future<void> _recrop(CardSide side) async {
+    final path = side == CardSide.front ? _frontPath : _backPath;
+    if (path == null || path.isEmpty) return;
+    final crop = await _openCropper(
+      path,
+      side,
+      side == CardSide.front ? _frontCrop : _backCrop,
+    );
+    if (crop == null || !mounted) return;
+    setState(() {
+      if (side == CardSide.front) {
+        _frontCrop = crop;
+      } else {
+        _backCrop = crop;
+      }
+    });
   }
 
   void _removeImage(CardSide side) {
@@ -174,8 +182,10 @@ class _CardEditScreenState extends State<CardEditScreen> {
       }
       if (side == CardSide.front) {
         _frontPath = null;
+        _frontCrop = null;
       } else {
         _backPath = null;
+        _backCrop = null;
       }
     });
   }
@@ -212,6 +222,15 @@ class _CardEditScreenState extends State<CardEditScreen> {
             ),
             if (hasImage)
               ListTile(
+                leading: const Icon(Icons.crop_rounded),
+                title: const Text('명함 영역 다시 잡기'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _recrop(side);
+                },
+              ),
+            if (hasImage)
+              ListTile(
                 leading: Icon(Icons.delete_outline_rounded,
                     color: Theme.of(sheetContext).colorScheme.error),
                 title: Text('사진 삭제',
@@ -229,10 +248,9 @@ class _CardEditScreenState extends State<CardEditScreen> {
   }
 
   Future<void> _save() async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
-    if (_v('name').isEmpty && _v('company').isEmpty && _frontPath == null) {
+    if (_frontPath == null && _backPath == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('이름이나 회사, 또는 앞면 사진 중 하나는 있어야 합니다')),
+        const SnackBar(content: Text('명함 사진을 한 장 이상 넣어 주세요')),
       );
       return;
     }
@@ -282,81 +300,52 @@ class _CardEditScreenState extends State<CardEditScreen> {
             ),
           ],
         ),
-        body: Form(
-          key: _formKey,
-          onChanged: () => setState(() {}),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 120),
-            children: [
-              // 입력하는 대로 바뀌는 실물 미리보기
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                child: Card3DView(card: _preview),
-              ),
-              Center(
-                child: Text(
-                  '미리보기 · 드래그해서 돌려보세요',
-                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline),
-                ),
-              ),
-              const SizedBox(height: 22),
-              _sectionTitle(theme, '명함 사진'),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(child: _photoSlot(theme, CardSide.front)),
-                  const SizedBox(width: 12),
-                  Expanded(child: _photoSlot(theme, CardSide.back)),
-                ],
-              ),
-              const SizedBox(height: 26),
-              _sectionTitle(theme, '기본 정보'),
-              const SizedBox(height: 10),
-              _text('name', '이름', icon: Icons.person_outline),
-              _text('company', '회사', icon: Icons.business_outlined),
-              Row(
-                children: [
-                  Expanded(child: _text('department', '부서')),
-                  const SizedBox(width: 12),
-                  Expanded(child: _text('jobTitle', '직책')),
-                ],
-              ),
-              const SizedBox(height: 16),
-              _sectionTitle(theme, '연락처'),
-              const SizedBox(height: 10),
-              _text('mobile', '휴대폰', icon: Icons.smartphone, keyboard: TextInputType.phone),
-              _text('phone', '전화', icon: Icons.call_outlined, keyboard: TextInputType.phone),
-              _text('fax', '팩스', icon: Icons.print_outlined, keyboard: TextInputType.phone),
-              _text(
-                'email',
-                '이메일',
-                icon: Icons.alternate_email,
-                keyboard: TextInputType.emailAddress,
-                validator: (value) {
-                  final v = (value ?? '').trim();
-                  if (v.isEmpty) return null;
-                  return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(v)
-                      ? null
-                      : '이메일 형식이 아닙니다';
-                },
-              ),
-              _text('website', '웹사이트', icon: Icons.language, keyboard: TextInputType.url),
-              _text('address', '주소', icon: Icons.location_on_outlined, maxLines: 2),
-              const SizedBox(height: 16),
-              _sectionTitle(theme, '분류'),
-              const SizedBox(height: 10),
-              _text('tags', '태그 (쉼표로 구분)', icon: Icons.sell_outlined),
-              _text('memo', '메모', icon: Icons.sticky_note_2_outlined, maxLines: 4),
-              const SizedBox(height: 18),
-              _sectionTitle(theme, '카드 색상'),
-              Text(
-                '사진이 없을 때 그려지는 명함과 태그 색에 쓰입니다.',
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
+          children: [
+            // 넣는 대로 바뀌는 실물 미리보기
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              child: Card3DView(card: _preview),
+            ),
+            Center(
+              child: Text(
+                '미리보기 · 드래그해서 돌려보세요',
                 style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline),
               ),
-              const SizedBox(height: 12),
-              _colorPicker(),
-            ],
-          ),
+            ),
+            const SizedBox(height: 22),
+            _sectionTitle(theme, '명함 사진'),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(child: _photoSlot(theme, CardSide.front)),
+                const SizedBox(width: 12),
+                Expanded(child: _photoSlot(theme, CardSide.back)),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              '탭해서 촬영하거나 갤러리에서 고르면 명함 영역을 잡는 화면이 열립니다.',
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline),
+            ),
+            const SizedBox(height: 26),
+            _sectionTitle(theme, '분류'),
+            Text(
+              '폴더에 담아 두면 카테고리 보기에서 모아 볼 수 있습니다.',
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline),
+            ),
+            const SizedBox(height: 12),
+            _folderChips(theme),
+            const SizedBox(height: 26),
+            _sectionTitle(theme, '카드 색상'),
+            Text(
+              '사진이 없는 면과 카드 옆면(두께) 색에 쓰입니다.',
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline),
+            ),
+            const SizedBox(height: 12),
+            _colorPicker(),
+          ],
         ),
         bottomNavigationBar: SafeArea(
           minimum: const EdgeInsets.fromLTRB(20, 0, 20, 16),
@@ -408,7 +397,10 @@ class _CardEditScreenState extends State<CardEditScreen> {
                   children: [
                     ClipRRect(
                       borderRadius: BorderRadius.circular(14),
-                      child: Image.file(File(path), fit: BoxFit.cover),
+                      child: CroppedPhoto(
+                        file: File(path),
+                        crop: side == CardSide.front ? _frontCrop : _backCrop,
+                      ),
                     ),
                     Positioned(
                       left: 6,
@@ -445,27 +437,41 @@ class _CardEditScreenState extends State<CardEditScreen> {
     );
   }
 
-  Widget _text(
-    String key,
-    String label, {
-    IconData? icon,
-    TextInputType? keyboard,
-    int maxLines = 1,
-    String? Function(String?)? validator,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: TextFormField(
-        controller: _fields[key],
-        keyboardType: keyboard,
-        maxLines: maxLines,
-        validator: validator,
-        decoration: InputDecoration(
-          labelText: label,
-          prefixIcon: icon == null ? null : Icon(icon, size: 20),
+  Widget _folderChips(ThemeData theme) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        ChoiceChip(
+          avatar: const Icon(Icons.inbox_outlined, size: 18),
+          label: const Text('미분류'),
+          selected: _folderId == null,
+          onSelected: (_) => setState(() => _folderId = null),
         ),
-      ),
+        for (final folder in _folders)
+          ChoiceChip(
+            avatar: Icon(Icons.folder_rounded, size: 18, color: folder.swatch),
+            label: Text(folder.name),
+            selected: _folderId == folder.id,
+            onSelected: (_) => setState(() => _folderId = folder.id),
+          ),
+        ActionChip(
+          avatar: const Icon(Icons.add_rounded, size: 18),
+          label: const Text('새 폴더'),
+          onPressed: _createFolder,
+        ),
+      ],
     );
+  }
+
+  Future<void> _createFolder() async {
+    final folder = await showFolderDialog(context);
+    if (folder == null) return;
+    final saved = await _repo.saveFolder(folder);
+    if (!mounted) return;
+    await _loadFolders();
+    if (!mounted) return;
+    setState(() => _folderId = saved.id);
   }
 
   Widget _colorPicker() {
@@ -497,9 +503,6 @@ class _CardEditScreenState extends State<CardEditScreen> {
                     ]
                   : null,
             ),
-            child: selected
-                ? const Icon(Icons.check_rounded, color: Colors.white, size: 18)
-                : null,
           ),
         );
       }).toList(),

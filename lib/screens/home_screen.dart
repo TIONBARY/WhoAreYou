@@ -2,11 +2,20 @@ import 'package:flutter/material.dart';
 
 import '../data/card_repository.dart';
 import '../models/business_card.dart';
-import '../widgets/card_list_tile.dart';
+import '../widgets/card_grid.dart';
+import '../widgets/folder_picker.dart';
+import '../widgets/folder_tile.dart';
 import 'card_detail_screen.dart';
 import 'card_edit_screen.dart';
+import 'folder_screen.dart';
 
-/// 명함 목록 화면. 검색 / 즐겨찾기 / 태그 필터 / 정렬을 한 화면에서 처리한다.
+/// 보기 방식. 전체를 쭉 늘어놓거나, 만들어 둔 폴더로 나눠 본다.
+enum HomeView { all, folders }
+
+/// 명함 목록 화면.
+///
+/// 명함에 텍스트가 없으니 검색·정렬 기준도 없다. 항상 최근에 손댄 순이고,
+/// 대신 폴더로 나눠 담을 수 있다.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -16,14 +25,11 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final _repo = CardRepository.instance;
-  final _searchController = TextEditingController();
 
+  HomeView _view = HomeView.all;
   List<BusinessCard> _cards = [];
-  List<String> _tags = [];
-  String _query = '';
+  List<FolderSummary> _folders = [];
   bool _favoritesOnly = false;
-  String? _tag;
-  CardSort _sort = CardSort.recent;
   bool _loading = true;
 
   @override
@@ -32,33 +38,43 @@ class _HomeScreenState extends State<HomeScreen> {
     _load();
   }
 
-  @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
+  Future<void> _load() async {
+    if (_view == HomeView.all) {
+      final cards = await _repo.fetch(favoritesOnly: _favoritesOnly);
+      if (!mounted) return;
+      setState(() {
+        _cards = cards;
+        _loading = false;
+      });
+    } else {
+      final folders = await _repo.folderSummaries();
+      if (!mounted) return;
+      setState(() {
+        _folders = folders;
+        _loading = false;
+      });
+    }
   }
 
-  Future<void> _load() async {
-    final cards = await _repo.fetch(
-      query: _query,
-      favoritesOnly: _favoritesOnly,
-      tag: _tag,
-      sort: _sort,
-    );
-    final tags = await _repo.allTags();
-    if (!mounted) return;
+  void _switchView(HomeView view) {
+    if (view == _view) return;
     setState(() {
-      _cards = cards;
-      _tags = tags;
-      // 태그가 사라졌으면 필터도 풀어준다.
-      if (_tag != null && !tags.contains(_tag)) _tag = null;
-      _loading = false;
+      _view = view;
+      _loading = true;
     });
+    _load();
   }
 
   Future<void> _openDetail(BusinessCard card) async {
     await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => CardDetailScreen(cardId: card.id!)),
+    );
+    await _load();
+  }
+
+  Future<void> _openFolder(FolderSummary summary) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => FolderScreen(folder: summary.folder)),
     );
     await _load();
   }
@@ -71,6 +87,13 @@ class _HomeScreenState extends State<HomeScreen> {
     if (saved != null && mounted) {
       await _openDetail(saved);
     }
+  }
+
+  Future<void> _createFolder() async {
+    final folder = await showFolderDialog(context);
+    if (folder == null) return;
+    await _repo.saveFolder(folder);
+    await _load();
   }
 
   Future<void> _toggleFavorite(BusinessCard card) async {
@@ -87,30 +110,13 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Column(
           children: [
             _header(theme),
-            _searchBar(theme),
-            _filterBar(theme),
+            _viewSwitch(theme),
             Expanded(
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
-                  : _cards.isEmpty
-                      ? _emptyState(theme)
-                      : RefreshIndicator(
-                          onRefresh: _load,
-                          child: ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            itemCount: _cards.length,
-                            separatorBuilder: (_, _) => const SizedBox(height: 10),
-                            itemBuilder: (context, i) {
-                              final card = _cards[i];
-                              return CardListTile(
-                                card: card,
-                                onTap: () => _openDetail(card),
-                                onToggleFavorite: () => _toggleFavorite(card),
-                              );
-                            },
-                          ),
-                        ),
+                  : _view == HomeView.all
+                      ? _allView(theme)
+                      : _folderView(theme),
             ),
           ],
         ),
@@ -123,9 +129,42 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _allView(ThemeData theme) {
+    if (_cards.isEmpty) return _emptyCards(theme);
+    return CardGrid(
+      cards: _cards,
+      onOpen: _openDetail,
+      onToggleFavorite: _toggleFavorite,
+      onRefresh: _load,
+    );
+  }
+
+  Widget _folderView(ThemeData theme) {
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: GridView.builder(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 96),
+        physics: const AlwaysScrollableScrollPhysics(),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          crossAxisSpacing: 12,
+          mainAxisSpacing: 12,
+          childAspectRatio: 0.95,
+        ),
+        // 마지막 한 칸은 늘 '새 폴더'다.
+        itemCount: _folders.length + 1,
+        itemBuilder: (context, i) {
+          if (i == _folders.length) return NewFolderTile(onTap: _createFolder);
+          final summary = _folders[i];
+          return FolderTile(summary: summary, onTap: () => _openFolder(summary));
+        },
+      ),
+    );
+  }
+
   Widget _header(ThemeData theme) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 14, 12, 4),
+      padding: const EdgeInsets.fromLTRB(20, 14, 12, 8),
       child: Row(
         children: [
           Column(
@@ -156,7 +195,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 2),
               Text(
-                '명함 ${_cards.length}장',
+                _subtitle(),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -164,93 +203,56 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
           const Spacer(),
-          PopupMenuButton<CardSort>(
-            tooltip: '정렬',
-            icon: const Icon(Icons.swap_vert_rounded),
-            initialValue: _sort,
-            onSelected: (value) {
-              setState(() => _sort = value);
-              _load();
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: CardSort.recent, child: Text('최근 등록·수정순')),
-              PopupMenuItem(value: CardSort.name, child: Text('이름순')),
-              PopupMenuItem(value: CardSort.company, child: Text('회사순')),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _searchBar(ThemeData theme) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
-      child: TextField(
-        controller: _searchController,
-        textInputAction: TextInputAction.search,
-        decoration: InputDecoration(
-          hintText: '이름, 회사, 전화번호, 메모 검색',
-          prefixIcon: const Icon(Icons.search_rounded),
-          suffixIcon: _query.isEmpty
-              ? null
-              : IconButton(
-                  icon: const Icon(Icons.close_rounded),
-                  onPressed: () {
-                    _searchController.clear();
-                    setState(() => _query = '');
-                    _load();
-                  },
-                ),
-        ),
-        onChanged: (value) {
-          setState(() => _query = value);
-          _load();
-        },
-      ),
-    );
-  }
-
-  Widget _filterBar(ThemeData theme) {
-    if (_tags.isEmpty && !_favoritesOnly && _cards.isEmpty && _query.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    return SizedBox(
-      height: 42,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        children: [
-          FilterChip(
-            label: const Text('즐겨찾기'),
-            avatar: Icon(
-              _favoritesOnly ? Icons.star_rounded : Icons.star_border_rounded,
-              size: 18,
-            ),
-            selected: _favoritesOnly,
-            onSelected: (v) {
-              setState(() => _favoritesOnly = v);
-              _load();
-            },
-          ),
-          for (final tag in _tags) ...[
-            const SizedBox(width: 8),
-            FilterChip(
-              label: Text(tag),
-              selected: _tag == tag,
-              onSelected: (v) {
-                setState(() => _tag = v ? tag : null);
+          // 즐겨찾기 추리기는 전체 보기에서만 의미가 있다.
+          if (_view == HomeView.all)
+            IconButton(
+              tooltip: _favoritesOnly ? '전체 보기' : '즐겨찾기만 보기',
+              onPressed: () {
+                setState(() => _favoritesOnly = !_favoritesOnly);
                 _load();
               },
+              icon: Icon(
+                _favoritesOnly ? Icons.star_rounded : Icons.star_border_rounded,
+                color: _favoritesOnly ? const Color(0xFFF5A524) : null,
+              ),
             ),
-          ],
         ],
       ),
     );
   }
 
-  Widget _emptyState(ThemeData theme) {
-    final filtered = _query.isNotEmpty || _favoritesOnly || _tag != null;
+  String _subtitle() {
+    if (_view == HomeView.folders) {
+      final folders = _folders.where((f) => !f.isUnfiled).length;
+      return '폴더 $folders개';
+    }
+    return _favoritesOnly ? '즐겨찾기 ${_cards.length}장' : '명함 ${_cards.length}장';
+  }
+
+  Widget _viewSwitch(ThemeData theme) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+      child: SegmentedButton<HomeView>(
+        segments: const [
+          ButtonSegment(
+            value: HomeView.all,
+            label: Text('전체'),
+            icon: Icon(Icons.grid_view_rounded, size: 18),
+          ),
+          ButtonSegment(
+            value: HomeView.folders,
+            label: Text('카테고리'),
+            icon: Icon(Icons.folder_rounded, size: 18),
+          ),
+        ],
+        selected: {_view},
+        showSelectedIcon: false,
+        onSelectionChanged: (values) => _switchView(values.first),
+      ),
+    );
+  }
+
+  Widget _emptyCards(ThemeData theme) {
     return LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -263,19 +265,19 @@ class _HomeScreenState extends State<HomeScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
-                    filtered ? Icons.search_off_rounded : Icons.badge_outlined,
+                    _favoritesOnly ? Icons.star_border_rounded : Icons.badge_outlined,
                     size: 56,
                     color: theme.colorScheme.outlineVariant,
                   ),
                   const SizedBox(height: 16),
                   Text(
-                    filtered ? '조건에 맞는 명함이 없습니다' : '등록된 명함이 없습니다',
+                    _favoritesOnly ? '즐겨찾기한 명함이 없습니다' : '등록된 명함이 없습니다',
                     style: theme.textTheme.titleMedium,
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    filtered
-                        ? '검색어나 필터를 바꿔 보세요.'
+                    _favoritesOnly
+                        ? '명함을 열어 별을 눌러 두면 여기 모입니다.'
                         : '아래 버튼으로 명함 앞뒤를 촬영하면\n실제 명함처럼 돌려볼 수 있습니다.',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodyMedium?.copyWith(

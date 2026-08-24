@@ -1,48 +1,41 @@
 import 'package:flutter/material.dart';
 
+import 'card_crop.dart';
+
 /// 명함 한 장. DB의 `cards` 테이블 1행과 1:1 대응한다.
+///
+/// 이 앱은 명함을 **사진으로만** 담는다. 이름·회사 같은 텍스트는 들고 있지 않다.
+/// 명함을 구분하는 건 사진 자체고, 목록도 사진을 보고 고른다.
 class BusinessCard {
   final int? id;
-  final String name;
-  final String company;
-  final String jobTitle;
-  final String department;
-  final String mobile;
-  final String phone;
-  final String fax;
-  final String email;
-  final String website;
-  final String address;
-  final String memo;
-  final List<String> tags;
 
-  /// 앱 문서 폴더에 복사해 둔 명함 앞/뒤 사진 경로. 없으면 자동 생성 디자인으로 그린다.
+  /// 앱 문서 폴더에 복사해 둔 명함 앞/뒤 사진 경로.
   final String? frontImagePath;
   final String? backImagePath;
 
-  /// 사진이 없을 때 쓰는 카드 테마 색.
+  /// 사진 안에서 명함이 차지하는 네 모서리. 사진은 원본 그대로 두고 이 좌표로 잘라 편다.
+  /// null이면 영역을 안 잡은 사진(이 기능 이전에 저장한 것)이라 사진 전체를 쓴다.
+  final CardCrop? frontCrop;
+  final CardCrop? backCrop;
+
+  /// 사진이 없는 면과 카드 옆면(두께)에 쓰는 색.
   final int accentColor;
+
+  /// 담겨 있는 분류 폴더. null이면 '미분류'다.
+  final int? folderId;
+
   final bool favorite;
   final DateTime createdAt;
   final DateTime updatedAt;
 
   const BusinessCard({
     this.id,
-    required this.name,
-    this.company = '',
-    this.jobTitle = '',
-    this.department = '',
-    this.mobile = '',
-    this.phone = '',
-    this.fax = '',
-    this.email = '',
-    this.website = '',
-    this.address = '',
-    this.memo = '',
-    this.tags = const [],
     this.frontImagePath,
     this.backImagePath,
+    this.frontCrop,
+    this.backCrop,
     this.accentColor = 0xFF2E5BFF,
+    this.folderId,
     this.favorite = false,
     required this.createdAt,
     required this.updatedAt,
@@ -50,7 +43,7 @@ class BusinessCard {
 
   factory BusinessCard.empty() {
     final now = DateTime.now();
-    return BusinessCard(name: '', createdAt: now, updatedAt: now);
+    return BusinessCard(createdAt: now, updatedAt: now);
   }
 
   Color get color => Color(accentColor);
@@ -58,82 +51,34 @@ class BusinessCard {
   bool get hasFront => frontImagePath != null && frontImagePath!.isNotEmpty;
   bool get hasBack => backImagePath != null && backImagePath!.isNotEmpty;
 
-  /// 리스트/아바타에 쓰는 한두 글자 이니셜.
-  String get initials {
-    final source = name.trim().isNotEmpty ? name.trim() : company.trim();
-    if (source.isEmpty) return '?';
-    final parts = source.split(RegExp(r'\s+'));
-    if (parts.length >= 2 && _isLatin(source)) {
-      return (parts[0][0] + parts[1][0]).toUpperCase();
-    }
-    return source.characters.take(_isLatin(source) ? 2 : 1).toString().toUpperCase();
-  }
-
-  static bool _isLatin(String s) => RegExp(r'^[A-Za-z]').hasMatch(s);
-
-  /// 이름이 비어 있으면 회사명으로 대신 표시한다.
-  String get displayName => name.trim().isNotEmpty ? name.trim() : company.trim();
-
-  String get subtitle {
-    final parts = [company, department, jobTitle].where((e) => e.trim().isNotEmpty);
-    return parts.join(' · ');
-  }
-
-  /// 검색 대상 문자열 묶음.
-  String get searchBlob => [
-        name,
-        company,
-        jobTitle,
-        department,
-        mobile,
-        phone,
-        email,
-        website,
-        address,
-        memo,
-        ...tags,
-      ].join(' ').toLowerCase();
+  /// 사진이 한 장도 없으면 저장할 게 없는 카드다.
+  bool get hasPhoto => hasFront || hasBack;
 
   BusinessCard copyWith({
     int? id,
-    String? name,
-    String? company,
-    String? jobTitle,
-    String? department,
-    String? mobile,
-    String? phone,
-    String? fax,
-    String? email,
-    String? website,
-    String? address,
-    String? memo,
-    List<String>? tags,
     String? frontImagePath,
     String? backImagePath,
+    CardCrop? frontCrop,
+    CardCrop? backCrop,
     bool clearFront = false,
     bool clearBack = false,
     int? accentColor,
+    int? folderId,
+    bool clearFolder = false,
     bool? favorite,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
     return BusinessCard(
       id: id ?? this.id,
-      name: name ?? this.name,
-      company: company ?? this.company,
-      jobTitle: jobTitle ?? this.jobTitle,
-      department: department ?? this.department,
-      mobile: mobile ?? this.mobile,
-      phone: phone ?? this.phone,
-      fax: fax ?? this.fax,
-      email: email ?? this.email,
-      website: website ?? this.website,
-      address: address ?? this.address,
-      memo: memo ?? this.memo,
-      tags: tags ?? this.tags,
       frontImagePath: clearFront ? null : (frontImagePath ?? this.frontImagePath),
       backImagePath: clearBack ? null : (backImagePath ?? this.backImagePath),
+      // 사진이 빠지면 딸린 영역도 같이 없어져야 한다.
+      frontCrop: clearFront ? null : (frontCrop ?? this.frontCrop),
+      backCrop: clearBack ? null : (backCrop ?? this.backCrop),
       accentColor: accentColor ?? this.accentColor,
+      // 미분류로 빼는 건 null을 넘겨서는 안 되고 clearFolder로 분명히 말해야 한다.
+      folderId: clearFolder ? null : (folderId ?? this.folderId),
       favorite: favorite ?? this.favorite,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -142,47 +87,26 @@ class BusinessCard {
 
   Map<String, Object?> toMap() => {
         if (id != null) 'id': id,
-        'name': name,
-        'company': company,
-        'job_title': jobTitle,
-        'department': department,
-        'mobile': mobile,
-        'phone': phone,
-        'fax': fax,
-        'email': email,
-        'website': website,
-        'address': address,
-        'memo': memo,
-        'tags': tags.join(','),
         'front_image': frontImagePath,
         'back_image': backImagePath,
+        'front_crop': frontCrop?.encode() ?? '',
+        'back_crop': backCrop?.encode() ?? '',
         'accent_color': accentColor,
+        'folder_id': folderId,
         'favorite': favorite ? 1 : 0,
         'created_at': createdAt.millisecondsSinceEpoch,
         'updated_at': updatedAt.millisecondsSinceEpoch,
       };
 
   factory BusinessCard.fromMap(Map<String, Object?> map) {
-    final rawTags = (map['tags'] as String?) ?? '';
     return BusinessCard(
       id: map['id'] as int?,
-      name: (map['name'] as String?) ?? '',
-      company: (map['company'] as String?) ?? '',
-      jobTitle: (map['job_title'] as String?) ?? '',
-      department: (map['department'] as String?) ?? '',
-      mobile: (map['mobile'] as String?) ?? '',
-      phone: (map['phone'] as String?) ?? '',
-      fax: (map['fax'] as String?) ?? '',
-      email: (map['email'] as String?) ?? '',
-      website: (map['website'] as String?) ?? '',
-      address: (map['address'] as String?) ?? '',
-      memo: (map['memo'] as String?) ?? '',
-      tags: rawTags.isEmpty
-          ? const []
-          : rawTags.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList(),
       frontImagePath: map['front_image'] as String?,
       backImagePath: map['back_image'] as String?,
+      frontCrop: CardCrop.parse(map['front_crop'] as String?),
+      backCrop: CardCrop.parse(map['back_crop'] as String?),
       accentColor: (map['accent_color'] as int?) ?? 0xFF2E5BFF,
+      folderId: map['folder_id'] as int?,
       favorite: ((map['favorite'] as int?) ?? 0) == 1,
       createdAt: DateTime.fromMillisecondsSinceEpoch((map['created_at'] as int?) ?? 0),
       updatedAt: DateTime.fromMillisecondsSinceEpoch((map['updated_at'] as int?) ?? 0),

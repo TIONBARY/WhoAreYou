@@ -9,10 +9,7 @@ void main() {
 
   final card = BusinessCard(
     id: 1,
-    name: '김철수',
-    company: '고려휴먼스',
-    jobTitle: '팀장',
-    mobile: '010-1234-5678',
+    accentColor: 0xFF2E5BFF,
     createdAt: now,
     updatedAt: now,
   );
@@ -25,11 +22,15 @@ void main() {
         ),
       );
 
-  testWidgets('처음에는 앞면(이름)이 보인다', (tester) async {
+  /// 지금 화면에 그려진 면. 뷰어는 보이는 쪽 한 면만 렌더링하므로 하나뿐이다.
+  CardSide visibleSide(WidgetTester tester) =>
+      tester.widget<CardFace>(find.byType(CardFace)).side;
+
+  testWidgets('처음에는 앞면이 보인다', (tester) async {
     await tester.pumpWidget(host(Card3DView(card: card)));
     await tester.pumpAndSettle();
 
-    expect(find.text('김철수'), findsOneWidget);
+    expect(visibleSide(tester), CardSide.front);
   });
 
   testWidgets('flip()을 부르면 뒷면으로 넘어간다', (tester) async {
@@ -45,8 +46,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(reported, CardSide.back);
-    // 뒷면은 회사명만 보여주므로 앞면의 이름 텍스트는 사라진다.
-    expect(find.text('김철수'), findsNothing);
+    expect(visibleSide(tester), CardSide.back);
   });
 
   testWidgets('가로로 세게 밀면 뒤집히고, 살짝 밀면 앞면으로 되돌아온다', (tester) async {
@@ -57,12 +57,12 @@ void main() {
     // 살짝 민 뒤 놓으면 원래 면으로 스냅
     await tester.drag(find.byType(Card3DView), const Offset(40, 0));
     await tester.pumpAndSettle();
-    expect(find.text('김철수'), findsOneWidget);
+    expect(visibleSide(tester), CardSide.front);
 
     // 반 바퀴 넘게 밀면 뒷면으로 넘어간다 (감도 0.011 rad/px → 180도는 약 286px)
     await tester.drag(find.byType(Card3DView), const Offset(360, 0));
     await tester.pumpAndSettle();
-    expect(find.text('김철수'), findsNothing);
+    expect(visibleSide(tester), CardSide.back);
   });
 
   testWidgets('상호작용을 끄면 드래그해도 그대로다', (tester) async {
@@ -72,6 +72,6 @@ void main() {
     await tester.drag(find.byType(Card3DView), const Offset(400, 0));
     await tester.pumpAndSettle();
 
-    expect(find.text('김철수'), findsOneWidget);
+    expect(visibleSide(tester), CardSide.front);
   });
 }

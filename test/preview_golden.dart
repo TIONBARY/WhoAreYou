@@ -6,19 +6,14 @@ import 'package:way/models/business_card.dart';
 import 'package:way/widgets/card_3d.dart';
 
 /// 3D 명함이 각도별로 어떻게 그려지는지 눈으로 확인하기 위한 골든.
-/// `flutter test --update-goldens test/preview_golden_test.dart`로 이미지를 새로 뽑는다.
+/// `flutter test --update-goldens test/preview_golden.dart`로 이미지를 새로 뽑는다.
+///
+/// 사진 없이 카드 색만 있는 상태를 쓴다. 사진은 기기마다 다르고 테스트에 끌어오기도
+/// 번거로운데, 여기서 보려는 건 두께·광택·그림자·회전이라 빈 면으로도 다 보인다.
 void main() {
   final now = DateTime.fromMillisecondsSinceEpoch(1700000000000);
   final card = BusinessCard(
     id: 1,
-    name: '김철수',
-    company: 'KORYO HUMANS',
-    department: '경영지원팀',
-    jobTitle: '팀장',
-    mobile: '010-1234-5678',
-    email: 'chulsoo@koryo.co.kr',
-    website: 'koryohumans.co.kr',
-    address: '대구광역시 동구 동대구로 000',
     accentColor: 0xFF2E5BFF,
     createdAt: now,
     updatedAt: now,
