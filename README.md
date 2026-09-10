@@ -47,8 +47,21 @@ flutter test --update-goldens test/preview_golden.dart
 ## 설치 (APK)
 
 [Releases](https://github.com/TIONBARY/WhoAreYou/releases)에서 APK를 받아 폰에 설치한다.
+**폰 GitHub 앱에서 바로 받는 게 제일 편하다.** PC에서 APK를 만들어 USB나 메신저로 옮길 필요가 없다.
+
 대부분의 기기는 `arm64-v8a`, 모르겠으면 `universal`을 받으면 된다.
 설치할 때 "출처를 알 수 없는 앱" 허용이 한 번 필요하다.
+
+v1.0.1 기준 용량:
+
+| 파일 | 용량 | 대상 |
+|---|---|---|
+| `arm64-v8a` | 29.9MB | 요즘 안드로이드폰 대부분 |
+| `armeabi-v7a` | 23.4MB | 구형 32비트 기기 |
+| `x86_64` | 31.8MB | 에뮬레이터 |
+| `universal` | 78.8MB | 전부 포함 |
+
+ABI별 APK가 통합본보다 훨씬 가볍다. 기기를 아는 경우 굳이 `universal`을 받을 이유가 없다.
 
 ## 릴리즈
 
@@ -56,12 +69,14 @@ flutter test --update-goldens test/preview_golden.dart
 
 ```bash
 # 1. pubspec.yaml 의 version 을 먼저 올린다 (태그와 다르면 워크플로가 실패한다)
+#    빌드번호(+뒤)도 같이 올려야 폰이 다운그레이드로 보지 않는다
 # 2. 커밋 후 태그를 민다
-git tag v1.0.1
-git push origin v1.0.1
+git tag v1.0.2
+git push origin v1.0.2
 ```
 
 ABI별 APK 3종 + 통합 APK가 릴리즈에 붙는다.
+이후 업데이트는 **폰 GitHub 앱 → Releases → 받기**로 끝난다.
 
 **서명**: `KEYSTORE_BASE64` / `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD` 시크릿이
 등록돼 있으면 그 키로 서명한다. 없으면 디버그 키로 서명되는데, 이 경우 빌드마다 서명이 달라져

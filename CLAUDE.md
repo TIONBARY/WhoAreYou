@@ -64,6 +64,11 @@ flutter test --update-goldens test/preview_golden.dart   # test/goldens/*.png �
 
 - **태그와 `pubspec.yaml`의 version이 다르면 워크플로가 먼저 실패한다.** 버전 올리는 커밋을
   먼저 넣고 태그를 달 것. 이 검사는 일부러 넣은 것이니 빼지 말 것.
+  빌드번호(`+` 뒤)도 같이 올린다. 안 올리면 폰이 같은 버전이나 다운그레이드로 본다.
+- **행님에게 빌드를 전달하는 경로는 GitHub Releases다(2026-09-10 확정).**
+  로컬에서 APK를 구워 USB·메신저로 옮기지 말 것. 태그만 밀면 Actions가 빌드해서 릴리즈에
+  붙이고, 행님은 **폰 GitHub 앱에서 바로 받는다.** ABI별 APK가 통합본보다 훨씬 가벼워서
+  (v1.0.1 기준 arm64 29.9MB 대 통합 78.8MB) 받을 때도 arm64-v8a를 쓴다.
 - 통합 APK와 ABI별 APK는 `build/app/outputs/flutter-apk`를 공유한다. 두 번째 빌드가 첫 번째
   산출물을 덮을 수 있어서, 워크플로는 **빌드 직후 바로 `dist/`로 복사**한다. 순서를 바꾸지 말 것.
 - `android/gradlew`와 wrapper jar는 `.gitignore`에 잡혀 있지만 CI는 정상이다.
@@ -74,6 +79,11 @@ flutter test --update-goldens test/preview_golden.dart   # test/goldens/*.png �
 달라져서 폰에 덮어 설치가 안 되고 지웠다 깔아야 한다. 배포를 이어갈 거면 keystore를 만들어
 CI 시크릿 4개(`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`)에 넣을 것.
 keystore와 key.properties는 절대 커밋하지 말 것(이미 .gitignore에 있다).
+
+**2026-09-10 현재 keystore는 일부러 안 만든 상태다.** 행님이 "앱 먼저 완성하고 나중에"로
+정했고, 테스터 기간이라 버전 올릴 때 명함 데이터가 날아가는 걸 감수하기로 했다.
+그러니 릴리즈마다 지웠다 깔아야 하는 건 지금은 **버그가 아니라 선택**이다.
+이미 설명하고 받은 결정이니 매번 다시 꺼내지 말 것. 행님이 말할 때 만들면 된다.
 
 ## 구조와 규칙
 
