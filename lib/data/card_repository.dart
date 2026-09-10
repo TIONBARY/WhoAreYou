@@ -32,7 +32,7 @@ class CardRepository {
   static final CardRepository instance = CardRepository._();
 
   static const _dbName = 'way_cards.db';
-  static const _dbVersion = 4;
+  static const _dbVersion = 5;
   static const _table = 'cards';
   static const _folderTable = 'folders';
 
@@ -58,6 +58,7 @@ class CardRepository {
         back_image TEXT,
         front_crop TEXT NOT NULL DEFAULT '',
         back_crop TEXT NOT NULL DEFAULT '',
+        back_design TEXT NOT NULL DEFAULT '',
         accent_color INTEGER NOT NULL DEFAULT 3046399,
         folder_id INTEGER,
         favorite INTEGER NOT NULL DEFAULT 0,
@@ -121,6 +122,11 @@ class CardRepository {
       await _createFolderTable(db);
       await db.execute('ALTER TABLE $_table ADD COLUMN folder_id INTEGER');
       await db.execute('CREATE INDEX idx_cards_folder ON $_table(folder_id)');
+    }
+    if (oldVersion < 5) {
+      // 앞면만 있는 명함에 그려 줄 뒷면 설계도(JSON 한 줄).
+      // 빈 문자열이면 그려 둔 뒷면이 없다는 뜻이라 예전처럼 카드 색 빈 면이 나온다.
+      await db.execute("ALTER TABLE $_table ADD COLUMN back_design TEXT NOT NULL DEFAULT ''");
     }
   }
 

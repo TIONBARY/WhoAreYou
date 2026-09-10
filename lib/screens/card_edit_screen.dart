@@ -4,14 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../data/card_repository.dart';
+import '../models/back_design.dart';
 import '../models/business_card.dart';
 import '../models/card_crop.dart';
 import '../models/card_folder.dart';
 import '../theme/app_theme.dart';
+import '../utils/back_designer.dart';
 import '../utils/image_store.dart';
 import '../widgets/card_3d.dart';
 import '../widgets/card_face.dart';
 import '../widgets/cropped_photo.dart';
+import '../widgets/designed_back.dart';
 import '../widgets/folder_picker.dart';
 import 'card_crop_screen.dart';
 
@@ -37,8 +40,15 @@ class _CardEditScreenState extends State<CardEditScreen> {
   String? _backPath;
   CardCrop? _frontCrop;
   CardCrop? _backCrop;
+
+  /// 뒷면 사진이 없을 때 대신 그려 줄 뒷면. null이면 카드 색 빈 면이 나온다.
+  BackDesign? _backDesign;
+
   late int _accent;
   late bool _favorite;
+
+  /// 앞면을 읽어 뒷면을 짓는 중.
+  bool _designing = false;
 
   /// 담을 폴더. null이면 미분류.
   int? _folderId;
@@ -62,6 +72,7 @@ class _CardEditScreenState extends State<CardEditScreen> {
     _backPath = card?.backImagePath;
     _frontCrop = card?.frontCrop;
     _backCrop = card?.backCrop;
+    _backDesign = card?.backDesign;
     _accent = card?.accentColor ?? AppTheme.accentPalette.first;
     _favorite = card?.favorite ?? false;
     _folderId = card?.folderId;
@@ -90,6 +101,8 @@ class _CardEditScreenState extends State<CardEditScreen> {
       backCrop: _backCrop,
       clearFront: _frontPath == null,
       clearBack: _backPath == null,
+      backDesign: _backDesign,
+      clearBackDesign: _backDesign == null,
       accentColor: _accent,
       folderId: _folderId,
       clearFolder: _folderId == null,
@@ -229,6 +242,26 @@ class _CardEditScreenState extends State<CardEditScreen> {
                   _recrop(side);
                 },
               ),
+            // 문자로 받은 명함처럼 앞면만 있는 경우를 위한 길.
+            if (side == CardSide.back && _frontPath != null)
+              ListTile(
+                leading: const Icon(Icons.auto_awesome_outlined),
+                title: Text(_backDesign == null ? '앞면으로 뒷면 만들기' : '뒷면 다시 만들기'),
+                subtitle: const Text('앞면에서 회사 로고와 상호를 찾아 뒷면을 그립니다'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _designBack();
+                },
+              ),
+            if (side == CardSide.back && _backDesign != null)
+              ListTile(
+                leading: const Icon(Icons.auto_delete_outlined),
+                title: const Text('그려 둔 뒷면 지우기'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  setState(() => _backDesign = null);
+                },
+              ),
             if (hasImage)
               ListTile(
                 leading: Icon(Icons.delete_outline_rounded,
@@ -245,6 +278,156 @@ class _CardEditScreenState extends State<CardEditScreen> {
         ),
       ),
     );
+  }
+
+  /// 앞면을 읽어 뒷면을 짓는다.
+  ///
+  /// 문자로 받은 명함은 앞면 한 장뿐인 경우가 많은데, 그 앞면에는 대개 회사 로고와
+  /// 상호가 같이 찍혀 있다. 그 둘을 떠다 뒷면을 만들면 돌려볼 만한 카드가 된다.
+  Future<void> _designBack() async {
+    final front = _frontPath;
+    if (front == null || _designing) return;
+
+    setState(() => _designing = true);
+    BackDesign? made;
+    try {
+      made = await BackDesigner.fromPhoto(front, _frontCrop);
+    } finally {
+      if (mounted) setState(() => _designing = false);
+    }
+    if (!mounted) return;
+
+    if (made == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('앞면에서 회사 로고도 상호도 못 찾았습니다')),
+      );
+      return;
+    }
+
+    final confirmed = await _designSheet(made);
+    if (confirmed == null || !mounted) return;
+    setState(() => _backDesign = confirmed);
+  }
+
+  /// 지어 낸 뒷면을 보여 주고 고치게 한다.
+  ///
+  /// **회사명은 추측이다.** 사용자 눈을 거치지 않고 카드에 앉히면 엉뚱한 상호가 박힌 채
+  /// 돌아다니게 된다. 연락처 등록의 확인 시트와 같은 이유로 여기도 하단 시트다.
+  Future<BackDesign?> _designSheet(BackDesign made) async {
+    var draft = made;
+    final controller = TextEditingController(text: made.company);
+    try {
+      return await showModalBottomSheet<BackDesign>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (sheetContext) => StatefulBuilder(
+          builder: (context, setSheetState) {
+            final theme = Theme.of(context);
+            return SafeArea(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  24,
+                  4,
+                  24,
+                  20 + MediaQuery.viewInsetsOf(context).bottom,
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        '앞면을 읽어 이렇게 만들었습니다',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodySmall
+                            ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                      ),
+                      const SizedBox(height: 14),
+                      LayoutBuilder(
+                        builder: (context, constraints) => AspectRatio(
+                          aspectRatio: kCardAspectRatio,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(14),
+                            child: DesignedBack(
+                              card: _preview.copyWith(backDesign: draft),
+                              design: draft,
+                              scale: constraints.maxWidth / 360.0,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: controller,
+                        textCapitalization: TextCapitalization.words,
+                        decoration: const InputDecoration(
+                          labelText: '회사명',
+                          hintText: '뒷면에 앉힐 이름',
+                        ),
+                        onChanged: (value) =>
+                            setSheetState(() => draft = draft.copyWith(company: value)),
+                      ),
+                      if (made.logo != null) ...[
+                        const SizedBox(height: 14),
+                        Wrap(
+                          spacing: 8,
+                          alignment: WrapAlignment.center,
+                          children: [
+                            for (final entry in const {
+                              BackLayout.centered: '로고 + 상호',
+                              BackLayout.logoOnly: '로고만',
+                              BackLayout.nameOnly: '상호만',
+                            }.entries)
+                              ChoiceChip(
+                                label: Text(entry.value),
+                                selected: draft.layout == entry.key,
+                                onSelected: (_) => setSheetState(
+                                  () => draft = draft.copyWith(layout: entry.key),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ] else ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          '로고는 못 찾았습니다. 상호만 앉힙니다.',
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodySmall
+                              ?.copyWith(color: theme.colorScheme.outline),
+                        ),
+                      ],
+                      const SizedBox(height: 20),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () => Navigator.pop(context),
+                              child: const Text('취소'),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: FilledButton(
+                              onPressed: draft.isEmpty
+                                  ? null
+                                  : () => Navigator.pop(context, draft),
+                              child: const Text('이 뒷면 쓰기'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+    } finally {
+      controller.dispose();
+    }
   }
 
   Future<void> _save() async {
@@ -326,7 +509,8 @@ class _CardEditScreenState extends State<CardEditScreen> {
             ),
             const SizedBox(height: 10),
             Text(
-              '탭해서 촬영하거나 갤러리에서 고르면 명함 영역을 잡는 화면이 열립니다.',
+              '탭해서 촬영하거나 갤러리에서 고르면 명함 영역을 잡는 화면이 열립니다.\n'
+              '뒷면 사진이 없으면 앞면의 로고와 상호로 뒷면을 만들어 드립니다.',
               style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline),
             ),
             const SizedBox(height: 26),
@@ -377,6 +561,8 @@ class _CardEditScreenState extends State<CardEditScreen> {
     final path = side == CardSide.front ? _frontPath : _backPath;
     final label = side == CardSide.front ? '앞면' : '뒷면';
     final hasPhoto = path != null && path.isNotEmpty && File(path).existsSync();
+    // 그려 둔 뒷면도 채워진 슬롯으로 친다. 점선 테두리가 남아 있으면 빈 칸으로 보인다.
+    final filled = hasPhoto || (side == CardSide.back && _backDesign != null);
 
     return GestureDetector(
       onTap: () => _showImageSheet(side),
@@ -387,7 +573,7 @@ class _CardEditScreenState extends State<CardEditScreen> {
             color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: hasPhoto ? Colors.transparent : theme.colorScheme.outlineVariant,
+              color: filled ? Colors.transparent : theme.colorScheme.outlineVariant,
               width: 1.2,
             ),
           ),
@@ -402,38 +588,68 @@ class _CardEditScreenState extends State<CardEditScreen> {
                         crop: side == CardSide.front ? _frontCrop : _backCrop,
                       ),
                     ),
-                    Positioned(
-                      left: 6,
-                      bottom: 6,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.55),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          label,
-                          style: const TextStyle(color: Colors.white, fontSize: 11),
-                        ),
-                      ),
-                    ),
+                    Positioned(left: 6, bottom: 6, child: _slotBadge(label)),
                   ],
                 )
-              : Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.add_a_photo_outlined,
-                        color: theme.colorScheme.outline, size: 22),
-                    const SizedBox(height: 6),
-                    Text(
-                      '$label 촬영',
-                      style: theme.textTheme.bodySmall
-                          ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                    ),
-                  ],
-                ),
+              : _emptySlot(theme, side, label),
         ),
       ),
+    );
+  }
+
+  Widget _slotBadge(String text) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.55),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(text, style: const TextStyle(color: Colors.white, fontSize: 11)),
+      );
+
+  /// 사진이 없는 슬롯. 뒷면은 그려 둔 뒷면이 있으면 사진 대신 그걸 보여 준다.
+  Widget _emptySlot(ThemeData theme, CardSide side, String label) {
+    if (side == CardSide.back) {
+      if (_designing) {
+        return const Center(
+          child: SizedBox(
+            width: 20,
+            height: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        );
+      }
+      final design = _backDesign;
+      if (design != null) {
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: LayoutBuilder(
+                builder: (context, constraints) => DesignedBack(
+                  card: _preview,
+                  design: design,
+                  scale: constraints.maxWidth / 360.0,
+                ),
+              ),
+            ),
+            Positioned(left: 6, bottom: 6, child: _slotBadge('자동 뒷면')),
+          ],
+        );
+      }
+    }
+
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(Icons.add_a_photo_outlined, color: theme.colorScheme.outline, size: 22),
+        const SizedBox(height: 6),
+        Text(
+          '$label 촬영',
+          style: theme.textTheme.bodySmall
+              ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+        ),
+      ],
     );
   }
 

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:way/models/back_design.dart';
 import 'package:way/models/business_card.dart';
 import 'package:way/widgets/card_3d.dart';
 
@@ -32,9 +33,15 @@ void main() {
         ),
       );
 
-  Future<void> shoot(WidgetTester tester, String name, double degY, double degX) async {
+  Future<void> shoot(
+    WidgetTester tester,
+    String name,
+    double degY,
+    double degX, {
+    BusinessCard? subject,
+  }) async {
     await tester.pumpWidget(host(Card3DView(
-      card: card,
+      card: subject ?? card,
       initialRotationY: degY * math.pi / 180,
       initialRotationX: degX * math.pi / 180,
     )));
@@ -47,4 +54,19 @@ void main() {
   testWidgets('45도', (t) => shoot(t, 'card_02_45deg', 45, 6));
   testWidgets('거의 옆면', (t) => shoot(t, 'card_03_edge', 80, 0));
   testWidgets('뒷면', (t) => shoot(t, 'card_04_back', 205, -8));
+
+  // 앞면만 있는 명함에 그려 준 뒷면. 로고는 앞면 사진에서 떠 오는 것이라 여기서는
+  // 사진이 없어 안 나오고, 글자 앉힘새와 바탕색만 본다.
+  final designed = card.copyWith(
+    backDesign: const BackDesign(
+      company: '고려휴먼스',
+      tagline: 'KORYO HUMANS Co., Ltd.',
+      background: 0xFFF5F1E8,
+      layout: BackLayout.nameOnly,
+    ),
+  );
+  testWidgets(
+    '그려 준 뒷면',
+    (t) => shoot(t, 'card_05_designed_back', 205, -8, subject: designed),
+  );
 }

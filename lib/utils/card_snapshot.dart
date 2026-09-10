@@ -18,7 +18,12 @@ class CardSnapshot {
   CardSnapshot._();
 
   /// 뽑아낼 가로 픽셀. 명함 글씨가 뭉개지지 않을 만큼은 되어야 한다.
-  static const int _width = 1600;
+  ///
+  /// 읽어 낸 글자 자리를 0~1로 되돌리려면 부르는 쪽도 이 크기를 알아야 해서 열어 뒀다.
+  static const int width = 1600;
+
+  /// 명함 비율에 맞춘 세로 픽셀.
+  static int get height => (width / kCardAspectRatio).round();
 
   /// 만들어진 임시 파일 경로. 실패하면 null.
   /// **다 쓰고 나면 [dispose]로 지울 것.** 임시 폴더에 쌓인다.
@@ -35,8 +40,6 @@ class CardSnapshot {
       return null;
     }
 
-    final width = _width;
-    final height = (_width / kCardAspectRatio).round();
     final target = Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
 
     final recorder = ui.PictureRecorder();
