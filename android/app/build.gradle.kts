@@ -61,8 +61,22 @@ android {
             } else {
                 signingConfigs.getByName("debug")
             }
+            // 릴리즈는 R8로 축소된다. 규칙 파일을 안 걸면 안 쓰는 언어 인식기를 못 찾아
+            // minifyReleaseWithR8에서 빌드가 통째로 깨진다.
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
+}
+
+dependencies {
+    // google_mlkit_text_recognition은 언어 모델을 compileOnly로만 선언한다.
+    // 앱에서 직접 넣지 않으면 클래스 자체가 APK에 안 들어가서, 릴리즈는 R8에서 깨지고
+    // 디버그는 빌드는 되지만 인식기를 만드는 순간 런타임에 죽는다.
+    // **한국어만 넣는다.** 중국어·일본어·데바나가리는 쓰지 않고, 넣으면 APK만 커진다.
+    implementation("com.google.mlkit:text-recognition-korean:16.0.1")
 }
 
 flutter {
